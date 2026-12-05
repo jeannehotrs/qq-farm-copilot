@@ -131,7 +131,22 @@ chmod +x run_macos.sh
 ./run_macos.sh
 ```
 
-脚本会自动创建 `.venv`、按平台安装依赖（自动跳过 pywin32 / pyvda / keyboard 等 Windows 专属包）并启动程序。
+脚本行为：
+
+- 虚拟环境建在 `~/Library/Application Support/QQFarmCopilot/venv`（**不写入项目目录**），用 `--copies` 模式创建，不依赖符号链接。
+- 自动挑选 `python3.13/3.12/3.11/3.10`，找不到时提示安装方式。
+- 按平台安装依赖（自动跳过 pywin32 / pyvda / keyboard 等 Windows 专属包）。
+- 项目若位于共享卷（`/Volumes/...`，如 Parallels 的 Windows 磁盘）或不支持符号链接的磁盘，会先同步一份到 `~/Library/Application Support/QQFarmCopilot/app` 再运行。
+
+可选参数：
+
+```bash
+./run_macos.sh --reinstall    # 删除并重建虚拟环境
+./run_macos.sh --copy         # 强制同步到本地副本后运行
+./run_macos.sh --inplace      # 强制在项目原目录运行（不复制）
+./run_macos.sh --no-install   # 跳过依赖安装，直接启动
+./run_macos.sh --help
+```
 
 #### 3.2 自行构建 .app
 
@@ -144,6 +159,8 @@ python tools/make_icns.py build/app_icon.icns
 pyinstaller --noconfirm --clean build_macos.spec
 ./scripts/macos_smoke_test.sh dist/QQFarmCopilot.app
 ```
+
+> 构建请在**本地磁盘**（如 `~/Projects`）上进行。项目放在 Parallels / SMB 共享卷时，`python -m venv` 会因无法创建符号链接而崩溃（`SIGABRT`），PyInstaller 也可能因权限/扩展属性问题失败。
 
 产物为 `dist/QQFarmCopilot.app`。每次打 tag 时，GitHub Actions 的 `release-macos.yml` 会自动完成上述构建、测试并上传 `QQFarmCopilot-<tag>-macos-universal.zip`。
 
@@ -170,6 +187,15 @@ pyinstaller --noconfirm --clean build_macos.spec
 | `.lnk` 快捷方式启动 | 支持 | 可填写 `.app` 路径，通过 `open` 启动 |
 
 > 重要：QQ 经典农场本身是 Windows PC 客户端游戏。macOS 上运行本工具需要先在 macOS 上具备对应的游戏窗口（例如通过虚拟机/兼容层运行 QQ 并打开农场）。本移植版解决的是**工具自身**在 macOS 上的可运行性，不包含游戏本体。
+
+#### 3.5 常见报错
+
+| 现象 | 原因 | 处理 |
+| --- | --- | --- |
+| `Unable to symlink ... .venv/bin/python` + `died with <Signals.SIGABRT: 6>` | 项目在 Parallels / SMB 共享卷（路径含 `/Volumes/`）上，该文件系统不支持符号链接，`python -m venv` 直接崩溃 | 用最新版 `run_macos.sh`（venv 已移到本地 `~/Library/Application Support`）；或把项目复制到 `~/Projects` 等本地磁盘再运行 |
+| `Unsupported Python version` / 3.9 下报语法或类型错误 | 系统自带 `python3` 是 3.9，低于项目要求 | `brew install python@3.12`，或安装 python.org 的 3.12 安装包 |
+| `zsh: no such file or directory: ~/.local/bin/env` | 与本项目无关，是 `~/.zshrc` 第 2 行的环境变量文件缺失 | 删掉或修正 `~/.zshrc` 中该行 |
+| 运行后点击无反应 / 截图全黑 | 未授予辅助功能与屏幕录制权限 | 「系统设置 → 隐私与安全性」中给终端（或 `QQFarmCopilot.app`）勾选「辅助功能」与「屏幕录制」 |
 
 ### VSCode 调试使用独立实例目录
 

@@ -58,6 +58,15 @@ jobs:
         run: |
           python tools/write_version.py --tag "${{ steps.meta.outputs.tag }}" --repo "${{ github.repository }}"
 
+      - name: Validate macOS launcher script
+        shell: bash
+        run: |
+          bash -n run_macos.sh
+          bash -n scripts/macos_smoke_test.sh
+          if command -v shellcheck >/dev/null 2>&1; then
+            shellcheck -S warning run_macos.sh || echo "shellcheck reported issues (non-blocking)"
+          fi
+
       - name: Run unit tests
         shell: bash
         run: |
