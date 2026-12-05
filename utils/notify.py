@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import subprocess
 import sys
 from dataclasses import dataclass
 from typing import Any
@@ -57,6 +58,39 @@ def _send_windows_toast(*, title: str, content: str, image_path: str | None = No
         return True
     except Exception as exc:
         logger.warning(f'异常通知: Windows Toast 发送失败: {exc}')
+        return False
+
+
+def _osascript_quote(text: str) -> str:
+    """转义 AppleScript 字符串（双引号与反斜杠）。"""
+    value = str(text or '')
+    value = value.replace('\\', '\\\\').replace('"', '\\"')
+    return f'"{value}"'
+
+
+def _send_macos_notification(*, title: str, content: str, image_path: str | None = None) -> bool:
+    """通过 macOS 通知中心发送本地通知（osascript，无第三方依赖）。"""
+    _ = image_path
+    script = (
+        'display notification '
+        f'{_osascript_quote(content)} with title {_osascript_quote(title)}'
+    )
+    try:
+        result = subprocess.run(
+            ['osascript', '-e', script],
+            capture_output=True,
+            text=True,
+            timeout=8,
+            check=False,
+        )
+        ok = result.returncode == 0
+        if ok:
+            logger.info('异常通知: macOS 通知中心推送成功')
+        else:
+            logger.warning(f'异常通知: macOS 通知中心发送失败: {result.stderr.strip()}')
+        return ok
+    except Exception as exc:
+        logger.warning(f'异常通知: macOS 通知中心发送失败: {exc}')
         return False
 
 
@@ -193,14 +227,18 @@ def send_exception_notification_detailed(
     onepush_config_text = str(notify_cfg.onepush_config or '')
 
     result = NotifySendResult(win_status='skipped', onepush_status='skipped')
-    if bool(notify_cfg.win_toast_enabled) and sys.platform.startswith('win'):
+    if not bool(notify_cfg.win_toast_enabled):
+        result.win_status = 'disabled'
+    elif sys.platform.startswith('win'):
         result.win_status = (
             'success' if _send_windows_toast(title=title, content=content, image_path=image_path) else 'failed'
         )
-    elif bool(notify_cfg.win_toast_enabled):
-        result.win_status = 'not_windows'
+    elif sys.platform == 'darwin':
+        result.win_status = (
+            'success' if _send_macos_notification(title=title, content=content, image_path=image_path) else 'failed'
+        )
     else:
-        result.win_status = 'disabled'
+        result.win_status = 'not_windows'
 
     if onepush_config_text.strip():
         result.onepush_status = (

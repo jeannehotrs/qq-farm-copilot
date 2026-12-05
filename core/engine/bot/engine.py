@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import ctypes
 import io
 import multiprocessing as mp
 import queue
@@ -16,6 +15,7 @@ from PIL import Image as PILImage
 from PyQt6.QtCore import QCoreApplication, QEventLoop, QObject, QTimer, pyqtSignal
 
 from core.engine.bot.worker import bot_worker_main
+from core.platform.window_control import is_window_alive
 from core.platform.window_manager import WindowInfo, WindowManager
 from models.config import AppConfig, RunMode, resolve_effective_run_mode
 
@@ -468,7 +468,7 @@ class BotEngine(QObject):
             cached = self._window_manager.get_cached_window()
             if cached:
                 hwnd = int(cached.hwnd or 0)
-                still_alive = bool(ctypes.windll.user32.IsWindow(hwnd)) if hwnd > 0 else False
+                still_alive = is_window_alive(hwnd)
                 platform_ok = self._window_manager._matches_platform(str(cached.process_name or ''), platform_value)
                 if not still_alive or not platform_ok:
                     logger.info(

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 from dataclasses import dataclass
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -66,6 +67,8 @@ def _pick_download_url(payload: dict) -> str:
     if not isinstance(assets, list):
         return ''
     candidate = ''
+    fallback = ''
+    is_macos = sys.platform == 'darwin'
     for asset in assets:
         if not isinstance(asset, dict):
             continue
@@ -73,11 +76,17 @@ def _pick_download_url(payload: dict) -> str:
         if not url:
             continue
         name = str(asset.get('name') or '').lower()
-        if name.endswith('.exe') or name.endswith('.zip'):
+        if is_macos:
+            macos_hint = 'macos' in name or 'darwin' in name or 'apple' in name
+            if macos_hint and (name.endswith('.dmg') or name.endswith('.zip') or name.endswith('.tar.gz')):
+                return url
+            if macos_hint and not candidate:
+                candidate = url
+        elif name.endswith('.exe') or name.endswith('.zip'):
             return url
-        if not candidate:
-            candidate = url
-    return candidate
+        if not fallback:
+            fallback = url
+    return candidate or fallback
 
 
 def check_github_latest_release(repo: str, current_version: str, timeout_seconds: float = 8.0) -> UpdateCheckResult:

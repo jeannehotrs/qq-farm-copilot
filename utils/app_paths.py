@@ -124,6 +124,10 @@ def _default_user_app_dir() -> Path:
         # 开发/调试态目录与发行版隔离，避免 profiles/instances 相互污染。
         return bundled_root_dir() / '.dev_appdata' / APP_DIR_NAME
 
+    if sys.platform == 'darwin':
+        # macOS 约定：应用数据放在 ~/Library/Application Support/
+        return Path.home() / 'Library' / 'Application Support' / APP_DIR_NAME
+
     base = os.getenv('APPDATA') or os.getenv('LOCALAPPDATA')
     if base:
         return Path(base) / APP_DIR_NAME

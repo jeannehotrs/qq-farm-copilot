@@ -1,0 +1,111 @@
+name: Build And Release (macOS)
+
+on:
+  push:
+    tags:
+      - '*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v0.1.0)'
+        required: true
+        type: string
+
+jobs:
+  build-macos:
+    runs-on: macos-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve release tag
+        id: meta
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            TAG="${{ github.ref_name }}"
+            TARGET="${{ github.sha }}"
+          else
+            TAG="${{ inputs.tag }}"
+            TARGET="${{ github.sha }}"
+          fi
+          if [ -z "$TAG" ]; then
+            echo "tag is required" >&2
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "target=$TARGET" >> "$GITHUB_OUTPUT"
+          echo "Release tag: $TAG"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Install dependencies
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pyinstaller
+
+      - name: Write version from tag
+        shell: bash
+        run: |
+          python tools/write_version.py --tag "${{ steps.meta.outputs.tag }}" --repo "${{ github.repository }}"
+
+      - name: Run unit tests
+        shell: bash
+        run: |
+          python -m pip install --quiet pytest
+          python -m pytest tests -q
+
+      - name: Generate macOS icon
+        shell: bash
+        run: |
+          python tools/make_icns.py build/app_icon.icns || echo "icon generation skipped, building without custom icon"
+
+      - name: Build .app with PyInstaller
+        shell: bash
+        run: |
+          pyinstaller --noconfirm --clean build_macos.spec
+          test -d dist/QQFarmCopilot.app || { echo "build output missing" >&2; exit 1; }
+
+      - name: Smoke test the .app bundle
+        shell: bash
+        run: |
+          ./scripts/macos_smoke_test.sh dist/QQFarmCopilot.app
+
+      - name: Package asset
+        id: package
+        shell: bash
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          ASSET="QQFarmCopilot-${TAG}-macos-universal.zip"
+          ditto -c -k --sequesterRsrc --keepParent dist/QQFarmCopilot.app "$ASSET"
+          echo "asset=$ASSET" >> "$GITHUB_OUTPUT"
+          echo "Package: $ASSET"
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: QQFarmCopilot-${{ steps.meta.outputs.tag }}-macos
+          path: ${{ steps.package.outputs.asset }}
+
+      - name: Upload asset to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          TARGET="${{ steps.meta.outputs.target }}"
+          ASSET="${{ steps.package.outputs.asset }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ASSET" --clobber
+          else
+            gh release create "$TAG" "$ASSET" --target "$TARGET" --title "$TAG" --generate-notes
+          fi

@@ -41,6 +41,7 @@ from gui.widgets.fluent_container import StableElevatedCardWidget, TransparentCa
 from models.config import AppConfig, normalize_task_enabled_time_range, resolve_executor_task_order
 from utils.app_paths import instance_screenshots_dir, load_config_json_object
 from utils.feature_policy import is_feature_forced_off
+from utils.open_path import open_path
 
 SETTINGS_HINT_COLOR = '#d97706'
 
@@ -589,7 +590,7 @@ class FeaturePanel(QWidget):
         folder = instance_screenshots_dir(self.instance_id) / 'merchant'
         try:
             folder.mkdir(parents=True, exist_ok=True)
-            os.startfile(str(folder))
+            open_path(str(folder))
         except Exception as exc:
             logger.warning(f'打开神秘商人截图目录失败: {exc}')
 

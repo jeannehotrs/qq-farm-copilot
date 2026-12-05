@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import ctypes
 import os
 import time
 from pathlib import Path
@@ -17,6 +16,7 @@ from core.exceptions import WindowNotFoundError
 from core.platform.action_executor import ActionExecutor
 from core.platform.device import Device
 from core.platform.wechat_mouse_guard import WeChatMouseGuard
+from core.platform.window_control import close_window, is_window_alive
 from core.platform.window_manager import WindowInfo, WindowManager
 from core.ui.assets import ASSET_NAME_TO_CONST
 from core.ui.page import (
@@ -27,6 +27,7 @@ from core.ui.page import (
 from core.ui.ui import UI
 from models.config import AppConfig, PlantMode, RunMode, resolve_effective_run_mode
 from models.game_data import get_best_crop_for_level, get_latest_crop_for_level
+from utils.open_path import open_path
 from utils.template_paths import normalize_template_platform, project_root
 
 if TYPE_CHECKING:
@@ -341,7 +342,9 @@ class BotRuntimeMixin:
         return max(0, seconds)
 
     def _ensure_uiautomation(self):
-        """确保 uiautomation 包可用并初始化 COM。"""
+        """确保 uiautomation 包可用并初始化 COM（仅 Windows）。"""
+        if sys.platform != 'win32':
+            raise RuntimeError('UIA 自动化仅支持 Windows，macOS 已跳过该策略')
         try:
             import uiautomation as _uia
         except ImportError as exc:
@@ -694,7 +697,7 @@ class BotRuntimeMixin:
             try:
                 if emit_hint:
                     logger.info(f'未找到窗口，尝试通过快捷方式启动: {shortcut_text}')
-                os.startfile(shortcut_text)
+                open_path(shortcut_text)
                 self._last_window_shortcut_launch_at = now
                 launched_this_round = True
                 logger.info(f'已触发快捷方式启动: {shortcut_text}')
@@ -746,7 +749,7 @@ class BotRuntimeMixin:
         if target_hwnd <= 0:
             return False
         try:
-            return bool(ctypes.windll.user32.IsWindow(target_hwnd))
+            return is_window_alive(target_hwnd)
         except Exception:
             return False
 
@@ -766,7 +769,7 @@ class BotRuntimeMixin:
             return True
 
         try:
-            ctypes.windll.user32.PostMessageW(target_hwnd, 0x0010, 0, 0)  # WM_CLOSE
+            close_window(target_hwnd)  # 跨平台关闭窗口
         except Exception as exc:
             logger.warning(f'关闭窗口失败: hwnd=0x{target_hwnd:X}, {exc}')
             return False
@@ -1311,7 +1314,7 @@ class BotRuntimeMixin:
         window = self.window_manager.get_cached_window()
         if window:
             hwnd = int(window.hwnd or 0)
-            still_alive = bool(ctypes.windll.user32.IsWindow(hwnd)) if hwnd > 0 else False
+            still_alive = is_window_alive(hwnd)
             if not still_alive:
                 window = None
         if not window:

@@ -13,7 +13,6 @@ from html import escape, unescape
 from pathlib import Path
 from typing import Any
 
-import keyboard
 from PIL import Image
 from PyQt6.QtCore import QEvent, QObject, QSize, Qt, QThread, QTimer, QUrl, pyqtSignal
 from PyQt6.QtGui import QColor, QDesktopServices, QFont, QGuiApplication, QIcon, QImage, QPainter, QPainterPath, QPixmap
@@ -67,6 +66,7 @@ from gui.widgets.status_panel import StatusPanel
 from gui.widgets.task_panel import TaskPanel
 from models.config import AppConfig
 from utils.app_paths import resolve_runtime_path, user_app_dir
+from utils.hotkeys import AppHotkeys
 from utils.logger import (
     DEFAULT_LOG_RETENTION_DAYS,
     cleanup_expired_logs,
@@ -347,8 +347,8 @@ class MainWindow(FluentWindow):
         self._update_check_timer.start()
         QTimer.singleShot(0, self._check_updates_on_startup)
 
-        keyboard.add_hotkey('F9', self._on_pause)
-        keyboard.add_hotkey('F10', self._on_stop)
+        self._app_hotkeys = AppHotkeys(self)
+        self._app_hotkeys.register({'F9': self._on_pause, 'F10': self._on_stop})
 
     def _build_ui(self) -> None:
         self.setWindowTitle(APP_WINDOW_TITLE)
@@ -359,7 +359,8 @@ class MainWindow(FluentWindow):
         self.resize(default_w, default_h)
         self.setMinimumSize(min_w, min_h)
         self.setCustomBackgroundColor(QColor(244, 247, 252), QColor(32, 32, 32))
-        self.setMicaEffectEnabled(self._mica_enabled)
+        if sys.platform == 'win32':
+            self.setMicaEffectEnabled(self._mica_enabled)
         setTheme(self._resolve_theme(), save=False)
         setThemeColor(QColor(APP_THEME_COLOR), save=False)
         self.navigationInterface.setCollapsible(True)
@@ -806,7 +807,8 @@ class MainWindow(FluentWindow):
         self._log_retention_days = new_retention_days
         setTheme(self._resolve_theme(), save=False)
         setThemeColor(QColor(APP_THEME_COLOR), save=False)
-        self.setMicaEffectEnabled(self._mica_enabled)
+        if sys.platform == 'win32':
+            self.setMicaEffectEnabled(self._mica_enabled)
         deleted_logs = 0
         failed_logs = 0
         if retention_changed:
@@ -1625,11 +1627,8 @@ class MainWindow(FluentWindow):
     def closeEvent(self, event) -> None:
         if hasattr(self, '_update_check_timer'):
             self._update_check_timer.stop()
-        try:
-            keyboard.unhook_all_hotkeys()
-            keyboard.unhook_all()
-        except Exception:
-            pass
+        if hasattr(self, '_app_hotkeys'):
+            self._app_hotkeys.unregister()
         self._close_update_check_dialog()
         thread = self._update_check_thread
         if thread is not None and thread.isRunning():

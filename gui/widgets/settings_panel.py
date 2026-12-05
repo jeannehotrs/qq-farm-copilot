@@ -300,7 +300,7 @@ class SettingsPanel(QWidget):
         self.notify_exception_enabled = CheckBox('异常停止时发送通知', notify_card)
         notify_form.addRow(self._field_label('异常通知', notify_card), self.notify_exception_enabled)
 
-        self.notify_win_toast_enabled = CheckBox('Windows 系统通知', notify_card)
+        self.notify_win_toast_enabled = CheckBox('本地系统通知', notify_card)
         notify_form.addRow(self._field_label('本地通知', notify_card), self.notify_win_toast_enabled)
 
         notify_onepush_col = QWidget(notify_card)
@@ -932,7 +932,7 @@ QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
         finally:
             logger.remove(sink_id)
 
-        self._show_channel_test_toast(channel='Windows', status=result.win_status)
+        self._show_channel_test_toast(channel='本地通知', status=result.win_status)
         self._show_channel_test_toast(channel='OnePush', status=result.onepush_status)
 
     def _show_channel_test_toast(self, *, channel: str, status: str) -> None:

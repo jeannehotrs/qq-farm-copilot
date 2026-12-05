@@ -12,6 +12,7 @@
 - 请认准项目主页获取版本与说明，谨防二次售卖、捆绑分发与虚假收费。
 - 项目地址：`https://github.com/490720818/qq-farm-copilot`
 - 原项目地址：`https://github.com/megumiss/qq-farm-copilot`
+- macOS 移植版：`https://github.com/jeannehotrs/qq-farm-copilot`
 - 本项目基于 [qq-farm-auto](https://github.com/Z7ANN/qq-farm-auto) 重构而来
 
 ## 已实现功能
@@ -87,8 +88,9 @@
 
 ## 环境要求
 
-- Windows 10/11
+- Windows 10/11 或 macOS 12+（Apple Silicon / Intel 均可）
 - PC 端手动打开 QQ 农场
+- macOS 上首次使用需要在「系统设置 → 隐私与安全性 → 辅助功能」中授权，用于窗口激活、移动与点击
 
 ## 下载安装运行
 
@@ -120,6 +122,54 @@ python main.py
 
 说明：`requirements.txt` 已默认配置清华源（`pypi.tuna.tsinghua.edu.cn`）。
 
+### 方式三：macOS 可运行包
+
+#### 3.1 直接运行（推荐先用源码版验证）
+
+```bash
+chmod +x run_macos.sh
+./run_macos.sh
+```
+
+脚本会自动创建 `.venv`、按平台安装依赖（自动跳过 pywin32 / pyvda / keyboard 等 Windows 专属包）并启动程序。
+
+#### 3.2 自行构建 .app
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+pip install -r requirements.txt pyinstaller
+python tools/make_icns.py build/app_icon.icns
+pyinstaller --noconfirm --clean build_macos.spec
+./scripts/macos_smoke_test.sh dist/QQFarmCopilot.app
+```
+
+产物为 `dist/QQFarmCopilot.app`。每次打 tag 时，GitHub Actions 的 `release-macos.yml` 会自动完成上述构建、测试并上传 `QQFarmCopilot-<tag>-macos-universal.zip`。
+
+#### 3.3 macOS 数据目录
+
+| 用途 | Windows | macOS |
+| --- | --- | --- |
+| 用户数据 | `%APPDATA%\QQFarmCopilot\` | `~/Library/Application Support/QQFarmCopilot/` |
+| 数据目录覆盖配置 | HKCU 注册表 | `~/Library/Application Support/QQFarmCopilot/preferences.json` |
+| 实例配置 | `...\instances\<id>\configs\config.json` | `.../instances/<id>/configs/config.json` |
+
+#### 3.4 macOS 平台能力差异
+
+| 能力 | Windows | macOS |
+| --- | --- | --- |
+| 窗口枚举/截图 | Win32 + PrintWindow | Quartz CGWindowList，可抓被遮挡窗口 |
+| 点击/拖拽 | SendMessage 后台消息 | Quartz CGEvent；无法向隐藏窗口投递事件，需保持窗口可见 |
+| 后台运行 | 支持 | 受限（退化为前台事件），窗口被遮挡时截图仍可用 |
+| 虚拟桌面 | 支持 | 不支持 Spaces 程序化切换，相关配置会被忽略 |
+| 微信鼠标防占用 | `m.dll` hook | 不支持（安全空实现） |
+| 本地通知 | Windows Toast | macOS 通知中心（osascript） |
+| 全局热键 F9/F10 | 全局生效 | 窗口级生效，需应用处于焦点 |
+| UIA 控件点击 | 支持 | 不支持（自动跳过该策略） |
+| `.lnk` 快捷方式启动 | 支持 | 可填写 `.app` 路径，通过 `open` 启动 |
+
+> 重要：QQ 经典农场本身是 Windows PC 客户端游戏。macOS 上运行本工具需要先在 macOS 上具备对应的游戏窗口（例如通过虚拟机/兼容层运行 QQ 并打开农场）。本移植版解决的是**工具自身**在 macOS 上的可运行性，不包含游戏本体。
 
 ### VSCode 调试使用独立实例目录
 
