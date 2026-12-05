@@ -16,9 +16,13 @@
 #   ./run_macos.sh --copy          # 强制同步到本地副本后运行
 #   ./run_macos.sh --inplace       # 强制在项目原目录运行（不复制到本地）
 #   ./run_macos.sh --no-install    # 跳过依赖安装，直接启动
+#   ./run_macos.sh --install-python # 用 Homebrew 安装 python@3.12 后再启动
 #   ./run_macos.sh --help          # 显示帮助
 #   其余参数会透传给 main.py
-set -euo pipefail
+# ----------
+# 注意：不使用 set -u —— macOS 自带 bash 3.2 在「赋值 + 命令替换」等场景下
+# 会因 unbound variable 直接中止脚本，且报错行号容易误导。
+set -eo pipefail
 
 APP_NAME="QQFarmCopilot"
 SUPPORT_DIR="$HOME/Library/Application Support/$APP_NAME"
@@ -32,7 +36,7 @@ warn() { printf '\033[33m%s\033[0m\n' "$*" >&2; }
 die() { printf '\033[31m%s\033[0m\n' "$*" >&2; exit 1; }
 
 usage() {
-  awk 'NR==1{next} /^#/{sub(/^# ?/,""); print; next} {exit}' "${BASH_SOURCE[0]}"
+  awk 'NR==1{next} /^# ----------/{exit} /^#/{sub(/^# ?/,""); print; next} {exit}' "${BASH_SOURCE[0]}"
   exit 0
 }
 
@@ -41,6 +45,7 @@ FORCE_REINSTALL=0
 FORCE_INPLACE=0
 FORCE_COPY=0
 SKIP_INSTALL=0
+INSTALL_PYTHON=0
 PASSTHRU=()
 
 for arg in "$@"; do
@@ -50,6 +55,7 @@ for arg in "$@"; do
     --copy) FORCE_COPY=1 ;;
     --inplace) FORCE_INPLACE=1 ;;
     --no-install) SKIP_INSTALL=1 ;;
+    --install-python) INSTALL_PYTHON=1 ;;
     --) ;;
     *) PASSTHRU+=("$arg") ;;
   esac
@@ -78,37 +84,65 @@ py_at_least() {
   "$1" -c "import sys; raise SystemExit(0 if sys.version_info >= ($2, $3) else 1)" >/dev/null 2>&1
 }
 
-PY_BIN=""
-PY_WARN=""
-for cand in python3.13 python3.12 python3.11 python3.10 \
-  /opt/homebrew/bin/python3.13 /opt/homebrew/bin/python3.12 /opt/homebrew/bin/python3.11 /opt/homebrew/bin/python3.10 \
-  /usr/local/bin/python3.13 /usr/local/bin/python3.12 /usr/local/bin/python3.11 /usr/local/bin/python3.10; do
-  if command -v "$cand" >/dev/null 2>&1 && py_at_least "$cand" 3 10; then
-    PY_BIN="$(command -v "$cand")"
-    break
-  fi
-done
+python_id() {
+  "$1" -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>/dev/null || true
+}
 
-if [ -z "$PY_BIN" ] && command -v python3 >/dev/null 2>&1; then
-  PY_BIN="$(command -v python3)"
-  if ! py_at_least "$PY_BIN" 3 10; then
-    PY_WARN=1
+PY_BIN=""
+PY_ID=""
+FOUND_PY3=""
+FOUND_PY3_ID=""
+
+pick_python() {
+  PY_BIN=""
+  for cand in python3.13 python3.12 python3.11 python3.10 \
+    /opt/homebrew/bin/python3.13 /opt/homebrew/bin/python3.12 /opt/homebrew/bin/python3.11 /opt/homebrew/bin/python3.10 \
+    /usr/local/bin/python3.13 /usr/local/bin/python3.12 /usr/local/bin/python3.11 /usr/local/bin/python3.10 \
+    python3; do
+    if command -v "$cand" >/dev/null 2>&1 && py_at_least "$cand" 3 10; then
+      PY_BIN="$(command -v "$cand")"
+      return 0
+    fi
+  done
+  return 1
+}
+
+pick_python || true
+
+if [ -z "$PY_BIN" ] && [ "$INSTALL_PYTHON" -eq 1 ]; then
+  if command -v brew >/dev/null 2>&1; then
+    info "尝试通过 Homebrew 安装 python@3.12 ..."
+    if brew install python@3.12; then
+      pick_python || true
+    else
+      warn "brew install python@3.12 执行失败。"
+    fi
+  else
+    warn "未找到 Homebrew，无法自动安装。"
   fi
 fi
 
 if [ -z "$PY_BIN" ]; then
-  die "未找到可用的 Python 3.10+。
-  请任选一种方式安装后重试：
-    brew install python@3.12
-    # 或下载安装包：https://www.python.org/downloads/macos/"
+  if command -v python3 >/dev/null 2>&1; then
+    FOUND_PY3="$(command -v python3)"
+    FOUND_PY3_ID="$(python_id "$FOUND_PY3")"
+    [ -n "$FOUND_PY3_ID" ] || FOUND_PY3_ID="未知版本"
+    warn "检测到 python3 = $FOUND_PY3（Python $FOUND_PY3_ID），低于项目要求的 3.10。"
+  else
+    warn "系统中没有找到任何 python3。"
+  fi
+  warn "请安装 Python 3.10+ 后重新执行本脚本，任选一种方式："
+  warn "  1) 让脚本用 Homebrew 安装:  ./run_macos.sh --install-python"
+  warn "  2) 手动安装 Homebrew 版本:  brew install python@3.12"
+  warn "  3) 官方安装包:              https://www.python.org/downloads/macos/"
+  warn "安装完成后可用 'python3.12 --version' 确认，再执行 ./run_macos.sh"
+  exit 1
 fi
 
-PY_ID="$("$PY_BIN" -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
+PY_ID="$(python_id "$PY_BIN")"
+[ -n "$PY_ID" ] || die "无法读取 Python 版本：$PY_BIN"
 
-if [ -n "$PY_WARN" ]; then
-  warn "警告：当前使用系统 Python $PY_ID（低于项目建议的 3.10），可能出现兼容问题。"
-  warn "      建议安装 3.10+：brew install python@3.12"
-fi
+info "使用解释器：$PY_BIN (Python $PY_ID)"
 
 # ---------- 判断项目所在磁盘是否支持符号链接 ----------
 PROBE=""
