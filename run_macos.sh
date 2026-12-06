@@ -17,6 +17,7 @@
 #   ./run_macos.sh --inplace       # 强制在项目原目录运行（不复制到本地）
 #   ./run_macos.sh --no-install    # 跳过依赖安装，直接启动
 #   ./run_macos.sh --install-python # 用 Homebrew 安装 python@3.12 后再启动
+#   ./run_macos.sh --bootstrap-python # 免管理员权限，自动下载便携版 Python
 #   ./run_macos.sh --help          # 显示帮助
 #   其余参数会透传给 main.py
 # ----------
@@ -30,10 +31,34 @@ VENV_DIR="$SUPPORT_DIR/venv"
 LOCAL_APP_DIR="$SUPPORT_DIR/app"
 VENV_LOG="$SUPPORT_DIR/venv-error.log"
 VERSION_MARKER="$SUPPORT_DIR/venv-version"
+LAUNCH_LOG="$SUPPORT_DIR/launcher.log"
 
 info() { printf '\033[36m%s\033[0m\n' "$*"; }
 warn() { printf '\033[33m%s\033[0m\n' "$*" >&2; }
 die() { printf '\033[31m%s\033[0m\n' "$*" >&2; exit 1; }
+
+# 把环境信息写进日志，便于远程排查（终端里变量偶尔会显示成 ?? ）
+write_diag() {
+  mkdir -p "$SUPPORT_DIR" 2>/dev/null || true
+  {
+    echo "== $(date '+%Y-%m-%d %H:%M:%S') =="
+    echo "uname: $(uname -a 2>/dev/null)"
+    echo "arch: $(uname -m 2>/dev/null)"
+    if command -v sw_vers >/dev/null 2>&1; then
+      echo "macOS: $(sw_vers -productVersion 2>/dev/null) ($(sw_vers -buildVersion 2>/dev/null))"
+    fi
+    echo "bash: $BASH_VERSION"
+    echo "PATH: $(printf '%s' "$PATH" | cut -c1-400)"
+    echo "which python3: $(command -v python3 2>/dev/null)"
+    echo "python3 --version: $(python3 --version 2>&1)"
+    echo "which python3.12: $(command -v python3.12 2>/dev/null)"
+    echo "which brew: $(command -v brew 2>/dev/null)"
+    echo "project dir: ${SRC_DIR:-}"
+    echo "run dir: ${RUN_DIR:-}"
+    echo "python bin: ${PY_BIN:-}"
+    echo "python id: ${PY_ID:-}"
+  } >"$LAUNCH_LOG" 2>&1 || true
+}
 
 usage() {
   awk 'NR==1{next} /^# ----------/{exit} /^#/{sub(/^# ?/,""); print; next} {exit}' "${BASH_SOURCE[0]}"
@@ -46,6 +71,7 @@ FORCE_INPLACE=0
 FORCE_COPY=0
 SKIP_INSTALL=0
 INSTALL_PYTHON=0
+BOOTSTRAP_PYTHON=0
 PASSTHRU=()
 
 for arg in "$@"; do
@@ -56,6 +82,7 @@ for arg in "$@"; do
     --inplace) FORCE_INPLACE=1 ;;
     --no-install) SKIP_INSTALL=1 ;;
     --install-python) INSTALL_PYTHON=1 ;;
+    --bootstrap-python) BOOTSTRAP_PYTHON=1 ;;
     --) ;;
     *) PASSTHRU+=("$arg") ;;
   esac
@@ -93,8 +120,16 @@ PY_ID=""
 FOUND_PY3=""
 FOUND_PY3_ID=""
 
+# 便携版 Python（由 --bootstrap-python 下载，免管理员权限）
+PY_DIST_DIR="$SUPPORT_DIR/python"
+PY_DIST_BIN="$PY_DIST_DIR/bin/python3"
+
 pick_python() {
   PY_BIN=""
+  if [ -x "$PY_DIST_BIN" ] && py_at_least "$PY_DIST_BIN" 3 10; then
+    PY_BIN="$PY_DIST_BIN"
+    return 0
+  fi
   for cand in python3.13 python3.12 python3.11 python3.10 \
     /opt/homebrew/bin/python3.13 /opt/homebrew/bin/python3.12 /opt/homebrew/bin/python3.11 /opt/homebrew/bin/python3.10 \
     /usr/local/bin/python3.13 /usr/local/bin/python3.12 /usr/local/bin/python3.11 /usr/local/bin/python3.10 \
@@ -107,7 +142,60 @@ pick_python() {
   return 1
 }
 
+# 下载官方预编译 Python（python-build-standalone），解压到 ~/Library/Application Support
+bootstrap_python() {
+  pb_arch="$(uname -m)"
+  case "$pb_arch" in
+    arm64) pb_target="aarch64-apple-darwin" ;;
+    x86_64) pb_target="x86_64-apple-darwin" ;;
+    *)
+      warn "不支持的 CPU 架构：$pb_arch，无法自动下载 Python。"
+      return 1
+      ;;
+  esac
+
+  pb_ver="${QQFARM_PY_VERSION:-3.12.16}"
+  pb_tag="${QQFARM_PY_TAG:-20261201}"
+  pb_name="cpython-${pb_ver}+${pb_tag}-${pb_target}-install_only.tar.gz"
+  pb_url="https://github.com/astral-sh/python-build-standalone/releases/download/${pb_tag}/${pb_name}"
+  pb_tmp="$SUPPORT_DIR/${pb_name}"
+
+  info "下载便携版 Python ${pb_ver} (${pb_target}) ..."
+  info "  $pb_url"
+  mkdir -p "$SUPPORT_DIR"
+  if ! curl -fL --retry 3 --connect-timeout 20 --progress-bar -o "$pb_tmp" "$pb_url"; then
+    warn "下载失败，请检查网络，或改用 --install-python / 官方安装包。"
+    rm -f "$pb_tmp" 2>/dev/null || true
+    return 1
+  fi
+
+  case "$PY_DIST_DIR" in
+    "$SUPPORT_DIR"/python) rm -rf "$PY_DIST_DIR" ;;
+    *) warn "拒绝删除非预期路径：$PY_DIST_DIR"; return 1 ;;
+  esac
+
+  if ! tar -xzf "$pb_tmp" -C "$SUPPORT_DIR"; then
+    warn "解压失败：$pb_tmp"
+    return 1
+  fi
+  rm -f "$pb_tmp" 2>/dev/null || true
+
+  if [ ! -x "$PY_DIST_BIN" ]; then
+    warn "解压后未找到 $PY_DIST_BIN"
+    return 1
+  fi
+
+  PY_BIN="$PY_DIST_BIN"
+  info "便携版 Python 就绪：$PY_BIN"
+  return 0
+}
+
 pick_python || true
+
+if [ -z "$PY_BIN" ] && [ "$BOOTSTRAP_PYTHON" -eq 1 ]; then
+  bootstrap_python || true
+  [ -n "$PY_BIN" ] || pick_python || true
+fi
 
 if [ -z "$PY_BIN" ] && [ "$INSTALL_PYTHON" -eq 1 ]; then
   if command -v brew >/dev/null 2>&1; then
@@ -126,16 +214,17 @@ if [ -z "$PY_BIN" ]; then
   if command -v python3 >/dev/null 2>&1; then
     FOUND_PY3="$(command -v python3)"
     FOUND_PY3_ID="$(python_id "$FOUND_PY3")"
-    [ -n "$FOUND_PY3_ID" ] || FOUND_PY3_ID="未知版本"
-    warn "检测到 python3 = $FOUND_PY3（Python $FOUND_PY3_ID），低于项目要求的 3.10。"
+    [ -n "$FOUND_PY3_ID" ] || FOUND_PY3_ID="unknown"
+    warn "检测到 python3 = ${FOUND_PY3} , Python ${FOUND_PY3_ID} , 低于项目要求的 3.10。"
   else
     warn "系统中没有找到任何 python3。"
   fi
-  warn "请安装 Python 3.10+ 后重新执行本脚本，任选一种方式："
-  warn "  1) 让脚本用 Homebrew 安装:  ./run_macos.sh --install-python"
-  warn "  2) 手动安装 Homebrew 版本:  brew install python@3.12"
-  warn "  3) 官方安装包:              https://www.python.org/downloads/macos/"
-  warn "安装完成后可用 'python3.12 --version' 确认，再执行 ./run_macos.sh"
+  warn "请选择一种方式补齐 Python 3.10+ 后重新执行本脚本："
+  warn "  1) 免管理员权限，自动下载便携版: ./run_macos.sh --bootstrap-python"
+  warn "  2) 用 Homebrew 安装:             ./run_macos.sh --install-python"
+  warn "  3) 官方安装包:                   https://www.python.org/downloads/macos/"
+  warn "诊断信息已写入: $LAUNCH_LOG"
+  write_diag
   exit 1
 fi
 
@@ -208,6 +297,8 @@ if [ "$NEED_COPY" -eq 1 ]; then
   sync_project "$SRC_DIR" "$LOCAL_APP_DIR"
   RUN_DIR="$LOCAL_APP_DIR"
 fi
+
+write_diag
 
 # ---------- 虚拟环境 ----------
 venv_python() {

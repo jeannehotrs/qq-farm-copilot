@@ -141,15 +141,17 @@ chmod +x run_macos.sh
 可选参数：
 
 ```bash
-./run_macos.sh --reinstall      # 删除并重建虚拟环境
-./run_macos.sh --copy           # 强制同步到本地副本后运行
-./run_macos.sh --inplace        # 强制在项目原目录运行（不复制）
-./run_macos.sh --no-install     # 跳过依赖安装，直接启动
-./run_macos.sh --install-python # 用 Homebrew 安装 python@3.12 后再启动
+./run_macos.sh --reinstall        # 删除并重建虚拟环境
+./run_macos.sh --copy             # 强制同步到本地副本后运行
+./run_macos.sh --inplace          # 强制在项目原目录运行（不复制）
+./run_macos.sh --no-install       # 跳过依赖安装，直接启动
+./run_macos.sh --bootstrap-python # 免管理员权限，自动下载便携版 Python 3.12
+./run_macos.sh --install-python   # 用 Homebrew 安装 python@3.12 后再启动
 ./run_macos.sh --help
 ```
 
 > 脚本要求 Python 3.10+。只找到 3.9 时会直接给出安装指引并退出，不会带着不满足要求的解释器继续跑。
+> 若机器上没有 3.10+ 也没有 Homebrew，用 `--bootstrap-python`：脚本会从 python-build-standalone 下载官方预编译的 Python 3.12，解压到 `~/Library/Application Support/QQFarmCopilot/python/`，不需要 sudo、不污染系统环境。
 
 #### 3.2 自行构建 .app
 
@@ -196,8 +198,9 @@ pyinstaller --noconfirm --clean build_macos.spec
 | 现象 | 原因 | 处理 |
 | --- | --- | --- |
 | `Unable to symlink ... .venv/bin/python` + `died with <Signals.SIGABRT: 6>` | 项目在 Parallels / SMB 共享卷（路径含 `/Volumes/`）上，该文件系统不支持符号链接，`python -m venv` 直接崩溃 | 用最新版 `run_macos.sh`（venv 已移到本地 `~/Library/Application Support`）；或把项目复制到 `~/Projects` 等本地磁盘再运行 |
-| `Unsupported Python version` / 3.9 下报语法或类型错误 | 系统自带 `python3` 是 3.9，低于项目要求 | `./run_macos.sh --install-python`（需 Homebrew），或 `brew install python@3.12`，或装 python.org 的 3.12 安装包 |
+| `Unsupported Python version` / 3.9 下报语法或类型错误 | 系统自带 `python3` 是 3.9，低于项目要求 | `./run_macos.sh --bootstrap-python`（免 sudo 下载便携版 3.12），或 `--install-python`（需 Homebrew），或装 python.org 的 3.12 安装包 |
 | `run_macos.sh: line 109: PY_ID: unbound variable` | 旧版脚本在 macOS bash 3.2 + `set -u` 下中止 | `git pull` 更新到最新脚本（已去掉 `set -u` 并重写版本探测） |
+| 提示里的路径/版本显示成 `??` | 终端编码或字体导致变量回显异常，不影响逻辑 | 查看 `~/Library/Application Support/QQFarmCopilot/launcher.log`，里面是原始环境信息 |
 | `zsh: no such file or directory: ~/.local/bin/env` | 与本项目无关，是 `~/.zshrc` 第 2 行的环境变量文件缺失 | 删掉或修正 `~/.zshrc` 中该行 |
 | 运行后点击无反应 / 截图全黑 | 未授予辅助功能与屏幕录制权限 | 「系统设置 → 隐私与安全性」中给终端（或 `QQFarmCopilot.app`）勾选「辅助功能」与「屏幕录制」 |
 
