@@ -130,9 +130,13 @@ pick_python() {
     PY_BIN="$PY_DIST_BIN"
     return 0
   fi
-  for cand in python3.13 python3.12 python3.11 python3.10 \
-    /opt/homebrew/bin/python3.13 /opt/homebrew/bin/python3.12 /opt/homebrew/bin/python3.11 /opt/homebrew/bin/python3.10 \
-    /usr/local/bin/python3.13 /usr/local/bin/python3.12 /usr/local/bin/python3.11 /usr/local/bin/python3.10 \
+  # 优先 3.10-3.12：项目依赖（onnxruntime / opencv / rapidocr）在这几个版本上轮子最全。
+  # 3.13+ 也能跑，但部分依赖会装更新的版本。
+  for cand in python3.12 python3.11 python3.10 python3.13 python3.14 \
+    /opt/homebrew/bin/python3.12 /opt/homebrew/bin/python3.11 /opt/homebrew/bin/python3.10 \
+    /opt/homebrew/bin/python3.13 /opt/homebrew/bin/python3.14 \
+    /usr/local/bin/python3.12 /usr/local/bin/python3.11 /usr/local/bin/python3.10 \
+    /usr/local/bin/python3.13 /usr/local/bin/python3.14 \
     python3; do
     if command -v "$cand" >/dev/null 2>&1 && py_at_least "$cand" 3 10; then
       PY_BIN="$(command -v "$cand")"
@@ -353,6 +357,8 @@ else
     warn "依赖安装失败。可手动重试："
     warn "  $VPY -m pip install -r \"$RUN_DIR/requirements.txt\""
     warn "  $VPY -m pip install -r \"$RUN_DIR/requirements.txt\" -i https://pypi.org/simple"
+    warn "若报 'No matching distribution found'（常见于解释器过新，例如 Python 3.14 没有 onnxruntime 旧版轮子）："
+    warn "  ./run_macos.sh --bootstrap-python    # 换用便携版 Python 3.12 重新建环境"
     exit 1
   fi
 fi

@@ -13,7 +13,11 @@ PyYAML>=6.0.0
 opencv-python>=4.9.0
 numpy>=1.26.0
 rapidocr==3.8.1
-onnxruntime==1.19.2
+
+# ONNX Runtime：1.19.2 只提供到 CPython 3.12 的轮子，
+# 3.13+ 解释器改用 1.24.1 起的分支（该版本起有 cp313/cp314 轮子）。
+onnxruntime==1.19.2; python_version < "3.13"
+onnxruntime>=1.24.1,<2; python_version >= "3.13"
 
 # Windows 专属依赖（macOS 自动跳过）
 pygetwindow>=0.0.9; sys_platform == "win32"

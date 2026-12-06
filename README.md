@@ -150,8 +150,9 @@ chmod +x run_macos.sh
 ./run_macos.sh --help
 ```
 
-> 脚本要求 Python 3.10+。只找到 3.9 时会直接给出安装指引并退出，不会带着不满足要求的解释器继续跑。
+> 脚本要求 Python 3.10+，并优先选用 3.12（项目依赖的预编译轮子在这版最全）；只找到 3.9 时会直接给出安装指引并退出，不会带着不满足要求的解释器继续跑。
 > 若机器上没有 3.10+ 也没有 Homebrew，用 `--bootstrap-python`：脚本会从 python-build-standalone 下载官方预编译的 Python 3.12，解压到 `~/Library/Application Support/QQFarmCopilot/python/`，不需要 sudo、不污染系统环境。
+> 用 3.13/3.14 时，`requirements.txt` 会自动把 `onnxruntime` 从 1.19.2 切到 1.24+（该分支仅提供 macOS 14+ Apple Silicon 轮子）；Intel Mac 或 macOS 13 及以下请用 `--bootstrap-python` 固定到 3.12。
 
 #### 3.2 自行构建 .app
 
@@ -200,6 +201,7 @@ pyinstaller --noconfirm --clean build_macos.spec
 | `Unable to symlink ... .venv/bin/python` + `died with <Signals.SIGABRT: 6>` | 项目在 Parallels / SMB 共享卷（路径含 `/Volumes/`）上，该文件系统不支持符号链接，`python -m venv` 直接崩溃 | 用最新版 `run_macos.sh`（venv 已移到本地 `~/Library/Application Support`）；或把项目复制到 `~/Projects` 等本地磁盘再运行 |
 | `Unsupported Python version` / 3.9 下报语法或类型错误 | 系统自带 `python3` 是 3.9，低于项目要求 | `./run_macos.sh --bootstrap-python`（免 sudo 下载便携版 3.12），或 `--install-python`（需 Homebrew），或装 python.org 的 3.12 安装包 |
 | `run_macos.sh: line 109: PY_ID: unbound variable` | 旧版脚本在 macOS bash 3.2 + `set -u` 下中止 | `git pull` 更新到最新脚本（已去掉 `set -u` 并重写版本探测） |
+| `No matching distribution found for onnxruntime==1.19.2` | 解释器过新（3.13/3.14），1.19.2 只提供到 cp312 的轮子 | 已按解释器版本自动分流；仍报错说明平台不支持（Intel 或 macOS < 14），改用 `./run_macos.sh --bootstrap-python` 固定到 3.12 |
 | 提示里的路径/版本显示成 `??` | 终端编码或字体导致变量回显异常，不影响逻辑 | 查看 `~/Library/Application Support/QQFarmCopilot/launcher.log`，里面是原始环境信息 |
 | `zsh: no such file or directory: ~/.local/bin/env` | 与本项目无关，是 `~/.zshrc` 第 2 行的环境变量文件缺失 | 删掉或修正 `~/.zshrc` 中该行 |
 | 运行后点击无反应 / 截图全黑 | 未授予辅助功能与屏幕录制权限 | 「系统设置 → 隐私与安全性」中给终端（或 `QQFarmCopilot.app`）勾选「辅助功能」与「屏幕录制」 |
