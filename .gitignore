@@ -42,3 +42,8 @@ private
 
 # macOS AppleDouble (共享卷产生的元数据文件)
 ._*
+
+# 本地虚拟环境与离线轮子
+.venv/
+.venv-*/
+.wheels/
